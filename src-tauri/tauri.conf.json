@@ -47,7 +47,7 @@
     "targets": ["nsis", "msi"],
     "createUpdaterArtifacts": true,
     "windows": { "nsis": { "installerHooks": "./windows/installer-hooks.nsh" } },
-    "copyright": "Copyright (c) 2026 Ayoub-Yone. MIT License.",
+    "copyright": "Copyright (c) 2026 Ayoub-Yone and Lucent contributors. MIT License.",
     "homepage": "https://github.com/slueon/Lucent",
     "icon": [
       "icons/32x32.png",

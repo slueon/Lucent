@@ -339,8 +339,18 @@ try {
         renewalReminder: ["Figma subscription renews", "At ", "keep or cancel?", "Keep", "Cancel it"],
       },
     },
+    vi: {
+      dock: ["Tìm kiếm hoặc mở"],
+      menu: ["Thêm widget…", "Kiểu", "Kích thước", "Vị trí", "Ngôn ngữ", "Tự động hóa", "Cài đặt", "Khôi phục thanh tác vụ Windows & Thoát"],
+      toasts: {
+        preMeetingPause: ["Đánh giá thiết kế sau 2 phút", "Lúc ", "Lịch"],
+        aiLimitWarning: ["Hạn mức", "sẽ hết", "Với tốc độ này · Đặt lại"],
+        revenueMilestone: ["trong 30 ngày", "Đã đạt cột mốc"],
+        renewalReminder: ["Gói đăng ký Figma gia hạn", "Lúc ", "giữ hay hủy?", "Giữ", "Huỷ"],
+      },
+    },
   };
-  for (const lang of ["en", "fr"]) {
+  for (const lang of ["en", "fr", "vi"]) {
     await patchSettings(dock, { language: lang });
     const text = await dockText();
     check(`${lang}: dock widgets switch live`, EXPECT[lang].dock.every((s) => text.includes(s)) && (await dock.eval("document.documentElement.lang")) === lang, EXPECT[lang].dock.filter((s) => !text.includes(s)).join(" | "));
@@ -682,7 +692,7 @@ try {
   await sleep(1500);
   const fullCatalog = await waitFor(() => picker.eval("document.querySelectorAll('[data-widget-tile]').length >= 42"), 10000);
   if (!fullCatalog) note(`picker state: ${JSON.stringify(await picker.eval("({ tiles: document.querySelectorAll('[data-widget-tile]').length, inputs: [...document.querySelectorAll('input')].map((i) => i.value), focus: document.hasFocus(), hidden: document.hidden })"))}`);
-  for (const lang of ["fr", "en"]) {
+  for (const lang of ["fr", "en", "vi"]) {
     for (const size of ["compact", "medium", "large"]) {
       await patchSettings(dock, { language: lang, size });
       await sleep(500);

@@ -1,0 +1,31 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: Remove-Item -Recurse -Force .cargo
+      - run: npm ci
+      # TypeScript check + Vite bundle.
+      - run: npm run build
+      # Pure-logic self-checks (Node strips the TS types; no browser needed).
+      - run: |
+          node scripts/check-ambient.mjs
+          node scripts/check-calc.mjs
+          node scripts/check-dock-apps.mjs
+          node scripts/check-glass.mjs
+          node scripts/check-recipes.mjs
+          node scripts/check-search.mjs
+      # Backend unit tests, including the i18n dictionary parity check.
+      - run: cargo test --lib --manifest-path src-tauri/Cargo.toml

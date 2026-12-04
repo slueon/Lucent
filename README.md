@@ -38,7 +38,7 @@ Get-FileHash .\Lucent_*_x64-setup.exe -Algorithm SHA256
 - **Coming from WinGloss or WinGlass** (the former names): installing Lucent removes the old app, and the first start copies your settings, layout, pinned apps and images from `%APPDATA%\wingloss` (or `%APPDATA%\winglass`). The old folder stays as a backup.
 - **Windows key**: opens the Lucent menu. Press it again while the menu is open to get the Windows Start menu.
 - **Start button**: right-click it to use your own image or GIF, as a square icon or a wide banner.
-- The app's interface is in English, French and 12 other languages, Arabic and Persian right to left (Settings › General).
+- The app's interface is in English, French and 13 other languages, Arabic and Persian right to left (Settings › General).
 
 ## Build from source
 

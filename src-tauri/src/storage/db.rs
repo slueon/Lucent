@@ -48,6 +48,12 @@ pub fn data_dir() -> PathBuf {
 /// Former names, newest first: (`%APPDATA%` folder = db file stem, WebView2 identifier).
 const LEGACY: [(&str, &str); 2] = [("wingloss", "com.wingloss.app"), ("winglass", "com.winglass.app")];
 
+/// The bundle identifier this fork uses. Upstream ships `com.ayoubyone.lucent`; both binaries read the
+/// same `%APPDATA%\lucent` folder, but WebView2 keeps its profile (widget state) under the identifier,
+/// so a fork that changes it would otherwise start with empty widget state.
+const IDENTIFIER: &str = "com.slueon.lucent";
+const UPSTREAM_IDENTIFIER: &str = "com.ayoubyone.lucent";
+
 /// The newest former name that left a data folder in `appdata`: WinGloss, then WinGlass.
 fn legacy_source(appdata: &std::path::Path) -> Option<(&'static str, &'static str)> {
     LEGACY.into_iter().find(|(name, _)| appdata.join(name).is_dir())
@@ -59,13 +65,24 @@ fn legacy_source(appdata: &std::path::Path) -> Option<(&'static str, &'static st
 /// profile. Runs before anything creates either target; never overwrites them. The old folders stay as a backup.
 pub fn migrate_legacy_data() {
     let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else { return };
+    // A fork keeps the same data folder but a new bundle identifier: carry the upstream WebView2
+    // profile over first, so widget state survives the switch. `migrate_dir` never overwrites.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let storage: PathBuf = ["EBWebView", "Default", "Local Storage"].iter().collect();
+        if let Err(err) = migrate_dir(
+            &local.join(UPSTREAM_IDENTIFIER).join(&storage),
+            &local.join(IDENTIFIER).join(&storage),
+        ) {
+            eprintln!("[lucent] could not copy the upstream localStorage: {err}");
+        }
+    }
     let Some((name, identifier)) = legacy_source(&appdata) else { return };
     if let Err(err) = migrate_dir(&appdata.join(name), &data_dir()) {
         eprintln!("[lucent] could not copy the {name} data: {err}");
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         let storage: PathBuf = ["EBWebView", "Default", "Local Storage"].iter().collect();
-        if let Err(err) = migrate_dir(&local.join(identifier).join(&storage), &local.join("com.ayoubyone.lucent").join(&storage)) {
+        if let Err(err) = migrate_dir(&local.join(identifier).join(&storage), &local.join(IDENTIFIER).join(&storage)) {
             eprintln!("[lucent] could not copy the {name} localStorage: {err}");
         }
     }

@@ -832,15 +832,25 @@ mod tests {
 mod control_panel_probe {
     use super::*;
 
-    /// Shell items with no `.lnk` (Control Panel) are indexed and found by their localized name.
+    /// Control Panel is a shell item with no `.lnk` of its own, so it can only come from the
+    /// AppsFolder scan. `build_index` dedupes by folded display name in scan order, and the Start
+    /// Menu runs first: on a machine that still ships the legacy
+    /// `…\Start Menu\Programs\System Tools\Control Panel.lnk` the shortcut takes the name and the
+    /// AppsFolder entry is dropped. Both open Control Panel, so the invariant that matters is that
+    /// exactly one such entry exists and searching its name finds it.
     #[test]
-    fn control_panel_is_in_the_index() {
+    fn control_panel_is_indexed_and_searchable() {
         let entries = build_index();
-        let cp = entries.iter().find(|e| e.hit.path.eq_ignore_ascii_case(&format!("{APPS_FOLDER_PREFIX}Microsoft.Windows.ControlPanel")));
-        let cp = cp.expect("Control Panel is listed in the AppsFolder");
+        let matches: Vec<_> = entries
+            .iter()
+            .filter(|e| e.hit.path.eq_ignore_ascii_case(&format!("{APPS_FOLDER_PREFIX}Microsoft.Windows.ControlPanel")) || fold(&e.hit.name) == "control panel")
+            .collect();
+        assert_eq!(matches.len(), 1, "exactly one Control Panel entry, got {matches:#?}");
+        let cp = matches[0];
+        assert!(!cp.hit.name.is_empty());
         let hits = rank(&entries, &cp.hit.name, MAX_RESULTS);
         assert!(hits.iter().any(|h| h.path == cp.hit.path), "{} is searchable", cp.hit.name);
-        eprintln!("control panel: {} -> {}", cp.hit.name, cp.hit.path);
+        eprintln!("control panel: {} -> {:?}", cp.hit.name, cp.hit.path);
         eprintln!("index size: {}", entries.len());
     }
 }

@@ -98,16 +98,42 @@ export function pushCapture(): () => void {
  * `pushCapture` for a pointer drag: `end` also runs on a window-level pointerup / pointercancel / blur, so a drag
  * whose element lost its pointer capture or unmounted still ends. Otherwise the whole dock window stayed
  * interactive (clicks on the desktop under it lost) and auto-hide stayed held. `end` must be idempotent.
+ *
+ * The three listeners above are not enough on their own. The dock window is shown with SW_SHOWNOACTIVATE and
+ * never takes focus, so `blur` never arrives; and an overlay that is click-through where the button comes up
+ * receives no `pointerup` at all. A drag released over another app therefore left `captureCount` above zero
+ * for the rest of the session: the whole 1843x660 window stopped being click-through and swallowed every
+ * click on that monitor, with nothing in the UI to explain it. `pointermove` with `buttons === 0` is the
+ * signal that survives that case — the dock does receive moves over its own rect, and a real drag always
+ * has a button down, so it cannot fire early.
  */
 export function pushDragCapture(end: (e: Event) => void): () => void {
   const release = pushCapture();
-  window.addEventListener("pointerup", end);
-  window.addEventListener("pointercancel", end);
-  window.addEventListener("blur", end);
+  let done = false;
+  const cleanup = () => {
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    window.removeEventListener("blur", finish);
+    window.removeEventListener("pointermove", maybeEnded, true);
+  };
+  const finish = (e: Event) => {
+    if (done) return;
+    done = true;
+    cleanup();
+    release();
+    end(e);
+  };
+  const maybeEnded = (e: PointerEvent) => {
+    if (e.buttons === 0) finish(e);
+  };
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+  window.addEventListener("blur", finish);
+  window.addEventListener("pointermove", maybeEnded, true);
   return () => {
-    window.removeEventListener("pointerup", end);
-    window.removeEventListener("pointercancel", end);
-    window.removeEventListener("blur", end);
+    if (done) return;
+    done = true;
+    cleanup();
     release();
   };
 }

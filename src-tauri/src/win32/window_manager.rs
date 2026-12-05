@@ -1178,22 +1178,48 @@ fn any_mouse_button_down() -> bool {
         .any(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000 != 0)
 }
 
+/// Pure decision behind `hold_is_idle`: the watchdog's "this hold is stale" rule.
+///
+/// * no hold registered, or a button is down → nothing to release;
+/// * a whole-window capture with no button down → always stale, wherever the cursor is (see below);
+/// * a normal hold (flyout, hover, focus) → stale only once the cursor left it and no Lucent window is in front.
+fn hold_is_stale(capture_all: bool, any_button: bool, cursor_near: bool, own_foreground: bool) -> bool {
+    if any_button {
+        return false;
+    }
+    if capture_all {
+        return true;
+    }
+    !cursor_near && !own_foreground
+}
+
 /// Watchdog input for one dock: it holds (flyout, preview, menu, drag capture) while the cursor is away from all its
 /// rects, no mouse button is down and none of our windows is in front (a focused text field holds legitimately).
+///
+/// A whole-window capture (`capture_all`) is judged on the buttons alone. It is what a drag turns on, and a drag
+/// released over another window never delivered its `pointerup` (the overlay is click-through there, and the dock
+/// never takes focus so `blur` does not come either). Requiring the cursor to be *away* then made the capture
+/// permanent precisely because the user kept pointing at the dock to find out why clicks died. With no button
+/// held there is no drag to protect, so the capture can go.
 fn hold_is_idle(label: &str, hwnd: HWND) -> bool {
+    let map = HIT_REGIONS.lock();
+    let capture_all = map.get(label).map(|e| e.capture_all).unwrap_or(false);
+    drop(map);
     let (rects, held) = hit_state_of(label);
     if !held || rects.is_empty() {
         return false;
     }
-    let mut cursor = POINT::default();
-    if unsafe { GetCursorPos(&mut cursor) }.is_err() {
+    if any_mouse_button_down() {
         return false;
     }
+    let mut cursor = POINT::default();
+    let has_cursor = unsafe { GetCursorPos(&mut cursor) }.is_ok();
     let scale = super::os::dpi_for_window(hwnd).max(96) as f64 / 96.0;
     let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
-    !near_any(cursor, &rects, margin)
-        && !any_mouse_button_down()
-        && !foreground_info(unsafe { GetForegroundWindow() }).is_some_and(|f| f.own_process)
+    // Without a cursor reading we cannot tell "near"; treat it as near so a hover hold is never cut short.
+    let cursor_near = !has_cursor || near_any(cursor, &rects, margin);
+    let own_foreground = foreground_info(unsafe { GetForegroundWindow() }).is_some_and(|f| f.own_process);
+    hold_is_stale(capture_all, false, cursor_near, own_foreground)
 }
 
 /// Horizontal span the dock window would cover on `monitor` (centered, `MAX_WIDTH_RATIO`).
@@ -1482,6 +1508,13 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                         for (label, hwnd) in docks {
                             let idle = hold_is_idle(&label, hwnd);
                             if stale.entry(label.clone()).or_default().step(idle, now) {
+                                // Clear the flags here as well: the webview's synthetic blur closes what it has
+                                // open, but a capture that never got its pointerup has no JS state left to
+                                // release, so the map would keep re-arming the click swallow on the next tick.
+                                if let Some(entry) = HIT_REGIONS.lock().get_mut(&label) {
+                                    entry.capture_all = false;
+                                    entry.hold = false;
+                                }
                                 eprintln!("[lucent] released a stale hold in {label}");
                                 let _ = app.emit("dock:release-holds", label);
                             }
@@ -1957,6 +1990,42 @@ mod tests {
         b.settle();
         assert_eq!(b.step(true, away(), t0 + Duration::from_secs(5)), None);
         assert!(b.is_hidden());
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Stale-hold watchdog. The capture case is the one that broke a whole monitor.
+    // ---------------------------------------------------------------------------------------
+
+    /// A drag capture left over from a release the overlay never saw must expire even while the user keeps
+    /// pointing at the dock — that is exactly what they do when clicks stop working.
+    #[test]
+    fn a_whole_window_capture_expires_wherever_the_cursor_is() {
+        // No button down: the capture dies whether the cursor is on the dock or far from it.
+        assert!(hold_is_stale(true, false, true, false), "capture with the cursor still on the dock");
+        assert!(hold_is_stale(true, false, false, false), "capture with the cursor away");
+        // Even with one of our windows in front (a menu is open): still a stale capture.
+        assert!(hold_is_stale(true, false, true, true));
+    }
+
+    /// While a button is held, nothing expires: a real drag must survive the whole gesture.
+    #[test]
+    fn a_held_button_protects_every_hold() {
+        for capture_all in [true, false] {
+            for cursor_near in [true, false] {
+                for own_foreground in [true, false] {
+                    assert!(!hold_is_stale(capture_all, true, cursor_near, own_foreground));
+                }
+            }
+        }
+    }
+
+    /// A normal hold (flyout, magnify headroom, focused field) only expires once the cursor left it and no
+    /// Lucent window owns the foreground: that is the original behaviour, unchanged.
+    #[test]
+    fn a_pointer_hold_still_requires_leaving() {
+        assert!(!hold_is_stale(false, false, true, false), "cursor on the flyout");
+        assert!(!hold_is_stale(false, false, false, true), "our own window in front");
+        assert!(hold_is_stale(false, false, false, false), "away, nothing of ours in front");
     }
 
     #[test]

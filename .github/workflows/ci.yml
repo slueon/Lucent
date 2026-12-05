@@ -25,6 +25,7 @@ jobs:
           node scripts/check-calc.mjs
           node scripts/check-dock-apps.mjs
           node scripts/check-glass.mjs
+          node scripts/check-hit-regions.mjs
           node scripts/check-recipes.mjs
           node scripts/check-search.mjs
       # Backend unit tests, including the i18n dictionary parity check.

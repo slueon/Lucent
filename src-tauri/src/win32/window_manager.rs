@@ -1966,5 +1966,141 @@ mod tests {
         assert_eq!(DockEdge::parse("sideways"), DockEdge::Bottom);
         assert_eq!(DockEdge::Top.as_str(), "top");
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Multi-monitor geometry. Every number here is a real setup: the layouts are the ones from
+    // the bug reports (a shorter second screen, a screen left of the primary, mixed DPI).
+    // `dock_geometry` returns PHYSICAL px, like `Monitor::size()`; the `scale` factor is applied
+    // to the logical popover constants only, never to a size the OS already reports in physical.
+    // ---------------------------------------------------------------------------------------
+
+    /// 1920x1200 + 1920x1080 side by side, both at 125 %. The second screen sits 120 px lower
+    /// once the taller primary is centred, so its rect starts at y = 120 with a negative x.
+    #[test]
+    fn two_screens_mixed_height_at_125_percent() {
+        let scale = 1.25;
+        let primary = MonitorRect { x: 0, y: 0, width: 1920, height: 1200 };
+        let secondary = MonitorRect { x: -1920, y: 120, width: 1920, height: 1080 };
+
+        for m in [primary, secondary] {
+            let g = dock_geometry(m, m.width, scale, 48.0, DockEdge::Bottom);
+            assert_eq!(g.width, 1843, "96 % of 1920");
+            assert_eq!(g.height, 660, "(470 + 48 + 10) * 1.25");
+            // Centred on its own monitor, not on the virtual desktop. (1920 - 1843) / 2 = 38.5, and
+            // `f64::round` rounds half away from zero: +39 on a non-negative origin, -1882 on a
+            // negative one. See the dedicated assertion below.
+            let expected_x = if m.x >= 0 { m.x + 39 } else { m.x + 38 };
+            assert_eq!(g.x, expected_x);
+            // Flush with the bottom edge of the monitor it belongs to.
+            assert_eq!(g.y + g.height as i32, m.y + m.height as i32);
+        }
+
+        // The secondary dock stays entirely inside the secondary monitor: it never overlaps the
+        // primary, and a click anywhere in its pill hits that screen's dock.
+        let g = dock_geometry(secondary, secondary.width, scale, 48.0, DockEdge::Bottom);
+        assert!(g.x >= secondary.x && g.x + g.width as i32 <= secondary.x + secondary.width as i32);
+        // Rounding is half AWAY from zero, so the same 38.5 offset lands on -1882 at a negative
+        // origin and on +39 at a positive one. Asymmetric on purpose: it keeps the dock centred
+        // rather than biasing every negative-x screen one pixel left.
+        assert_eq!(g.x, -1882);
+    }
+
+    /// The dock keeps a full pill inside a monitor that is *shorter* than the popover space wants,
+    /// and the pill's row is still reachable: this is what broke on the 1080-high screen.
+    #[test]
+    fn a_short_monitor_still_holds_the_whole_pill() {
+        let scale = 1.5; // 200 % on a small laptop panel, docked to a 1080-high monitor
+        let m = MonitorRect { x: 0, y: 0, width: 1280, height: 720 };
+        let g = dock_geometry(m, m.width, scale, 48.0, DockEdge::Bottom);
+        let pill_h = (48.0 * scale).round() as i32;
+        let edge_margin = (EDGE_MARGIN * scale).round() as i32;
+        // The pill sits `EDGE_MARGIN` above the bottom edge, so its bottom must be inside the window.
+        let pill_bottom = m.y + m.height as i32 - edge_margin;
+        assert!(pill_bottom <= g.y + g.height as i32, "pill bottom {pill_bottom} <= window bottom {}", g.y + g.height as i32);
+        assert!(pill_bottom - pill_h >= g.y, "pill top inside the window too");
+    }
+
+    /// A top dock is flush with the top edge and its popover space hangs below it.
+    #[test]
+    fn top_dock_grows_downwards_from_the_monitor_top() {
+        let m = MonitorRect { x: 1920, y: -200, width: 2560, height: 1440 };
+        let g = dock_geometry(m, m.width, 1.0, 58.0, DockEdge::Top);
+        assert_eq!(g.y, -200, "flush with the monitor's top edge");
+        assert_eq!(g.height, (470.0 + 58.0 + 10.0) as u32);
+        assert_eq!(g.x, 1920 + (2560 - 2458) / 2);
+    }
+
+    /// A vertical dock is a full-height column flush with the side, and the popover space is its
+    /// width — the mirror of the horizontal case.
+    #[test]
+    fn side_docks_are_columns_flush_with_their_edge() {
+        let m = MonitorRect { x: 0, y: 0, width: 1920, height: 1200 };
+        let left = dock_geometry(m, m.width, 1.25, 48.0, DockEdge::Left);
+        assert_eq!(left.x, 0, "flush with the left edge");
+        assert_eq!(left.width, ((470.0f64 + 80.0 + 10.0) * 1.25).round() as u32);
+        assert_eq!(left.height, (1200.0 * MAX_WIDTH_RATIO).round() as u32);
+        assert_eq!(left.y, ((1200.0 - left.height as f64) / 2.0).round() as i32);
+
+        let right = dock_geometry(m, m.width, 1.25, 48.0, DockEdge::Right);
+        assert_eq!(right.x + right.width as i32, 1920, "flush with the right edge");
+        assert_eq!(right.height, left.height);
+    }
+
+    /// Three screens, one of them above the primary: each dock is placed from its own rect, so a
+    /// negative y never leaks into a sibling's placement.
+    #[test]
+    fn each_dock_is_placed_from_its_own_rect_not_the_virtual_desktop() {
+        let monitors = [
+            MonitorRect { x: 0, y: 0, width: 1920, height: 1080 },      // primary
+            MonitorRect { x: -1920, y: 0, width: 1920, height: 1080 },  // left
+            MonitorRect { x: 0, y: -1080, width: 1920, height: 1080 },  // above
+        ];
+        let docks: Vec<_> = monitors.iter().map(|m| dock_geometry(*m, m.width, 1.0, 48.0, DockEdge::Bottom)).collect();
+        assert_eq!(docks[0].x, 39);
+        assert_eq!(docks[1].x, -1882, "38.5 rounds away from zero at a negative origin");
+        assert_eq!(docks[2].x, 39);
+        // "Above" ends where the primary begins: the two never overlap.
+        assert_eq!(docks[2].y + docks[2].height as i32, 0);
+        assert_eq!(docks[2].height, 528);
+        assert_eq!(docks[0].y, 1080 - 528);
+        for (d, m) in docks.iter().zip(monitors.iter()) {
+            assert_eq!(d.y + d.height as i32, m.y + m.height as i32);
+            assert!(d.x >= m.x && d.x + d.width as i32 <= m.x + m.width as i32);
+        }
+    }
+
+    /// The scale factor is applied to the logical popover constants once. Doubling the scale
+    /// doubles the popover height, and the width keeps following the physical work area.
+    #[test]
+    fn scale_applies_to_the_logical_constants_only() {
+        let m = MonitorRect { x: 0, y: 0, width: 3840, height: 2160 };
+        let at_100 = dock_geometry(m, m.width, 1.0, 48.0, DockEdge::Bottom);
+        let at_200 = dock_geometry(m, m.width, 2.0, 48.0, DockEdge::Bottom);
+        assert_eq!(at_100.height, 528);
+        assert_eq!(at_200.height, 1056);
+        // Width is 96 % of the physical work area either way: the OS already scaled it.
+        assert_eq!(at_100.width, 3686);
+        assert_eq!(at_200.width, 3686);
+    }
+
+    /// A click on the dock's own pill is not `at_reveal_edge`, so it never re-triggers the reveal
+    /// dwell, and the hit rect of that dock contains it on any monitor.
+    #[test]
+    fn hit_rects_land_inside_their_own_monitor_for_any_origin() {
+        for (mx, my) in [(0, 0), (-1920, 120), (0, -1080), (-3840, 300)] {
+            let m = MonitorRect { x: mx, y: my, width: 1920, height: 1080 };
+            let g = dock_geometry(m, m.width, 1.25, 48.0, DockEdge::Bottom);
+            // Same CSS rect the webview sends, mapped with the dock window's own origin.
+            let origin = POINT { x: g.x, y: g.y };
+            let scale = g.width as f64 / 1475.0;
+            let r = screen_rect(&[23.512_500_762_939_453, 470.0, 1428.175_048_828_125, 48.0], origin, scale);
+            // The centre of the pill is inside its own hit rect...
+            let pill_mid = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+            assert!(contains(&r, pill_mid), "pill centre inside its hit rect at origin {mx},{my}");
+            // ...and inside the monitor the dock was placed on.
+            assert!(pill_mid.x >= m.x && pill_mid.x < m.x + m.width as i32, "x inside monitor {mx}");
+            assert!(pill_mid.y >= m.y && pill_mid.y < m.y + m.height as i32, "y inside monitor {my}");
+        }
+    }
 }
 

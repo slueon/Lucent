@@ -422,6 +422,7 @@ export const zh: Dictionary = {
   "storage.freeOf": "{total} 中可用 {free}",
   "keyboard.title": "输入语言：点击切换",
   "apps.none": "没有应用",
+  "apps.badge": "{name}: {count} 条未读",
   "apps.newWindow": "新窗口",
   "apps.open": "打开",
   "apps.closeWindow": "关闭窗口",

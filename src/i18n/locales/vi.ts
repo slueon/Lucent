@@ -422,6 +422,7 @@ export const vi: Dictionary = {
   "storage.freeOf": "{free} trống trên {total}",
   "keyboard.title": "Ngôn ngữ nhập — nhấp để chuyển",
   "apps.none": "Không có ứng dụng",
+  "apps.badge": "{name}: {count} chưa đọc",
   "apps.newWindow": "Cửa sổ mới",
   "apps.open": "Mở",
   "apps.closeWindow": "Đóng cửa sổ",

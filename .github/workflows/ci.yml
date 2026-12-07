@@ -22,6 +22,7 @@ jobs:
       # Pure-logic self-checks (Node strips the TS types; no browser needed).
       - run: |
           node scripts/check-ambient.mjs
+          node scripts/check-badges.mjs
           node scripts/check-calc.mjs
           node scripts/check-dock-apps.mjs
           node scripts/check-glass.mjs

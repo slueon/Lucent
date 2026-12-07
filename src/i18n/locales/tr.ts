@@ -422,6 +422,7 @@ export const tr: Dictionary = {
   "storage.freeOf": "{total} içinde {free} boş",
   "keyboard.title": "Giriş dili: değiştirmek için tıklayın",
   "apps.none": "Uygulama yok",
+  "apps.badge": "{name}: {count} okunmamış",
   "apps.newWindow": "Yeni pencere",
   "apps.open": "Aç",
   "apps.closeWindow": "Pencereyi kapat",

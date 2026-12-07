@@ -422,6 +422,7 @@ export const it: Dictionary = {
   "storage.freeOf": "{free} liberi su {total}",
   "keyboard.title": "Lingua di input: clic per cambiare",
   "apps.none": "Nessuna app",
+  "apps.badge": "{name}: {count} non letti",
   "apps.newWindow": "Nuova finestra",
   "apps.open": "Apri",
   "apps.closeWindow": "Chiudi finestra",

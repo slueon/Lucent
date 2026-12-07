@@ -422,6 +422,7 @@ export const ja: Dictionary = {
   "storage.freeOf": "{total} 中 {free} 空き",
   "keyboard.title": "入力言語: クリックで切り替え",
   "apps.none": "アプリなし",
+  "apps.badge": "{name}: 未読 {count} 件",
   "apps.newWindow": "新しいウィンドウ",
   "apps.open": "開く",
   "apps.closeWindow": "ウィンドウを閉じる",

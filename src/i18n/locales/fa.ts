@@ -422,6 +422,7 @@ export const fa: Dictionary = {
   "storage.freeOf": "{free} آزاد از {total}",
   "keyboard.title": "زبان ورودی · برای تغییر کلیک کنید",
   "apps.none": "برنامه‌ای نیست",
+  "apps.badge": "{name}: {count} خوانده‌نشده",
   "apps.newWindow": "پنجره جدید",
   "apps.open": "باز کردن",
   "apps.closeWindow": "بستن پنجره",

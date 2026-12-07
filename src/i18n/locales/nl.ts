@@ -422,6 +422,7 @@ export const nl: Dictionary = {
   "storage.freeOf": "{free} vrij van {total}",
   "keyboard.title": "Invoertaal — klik om te wisselen",
   "apps.none": "Geen apps",
+  "apps.badge": "{name}: {count} ongelezen",
   "apps.newWindow": "Nieuw venster",
   "apps.open": "Openen",
   "apps.closeWindow": "Venster sluiten",

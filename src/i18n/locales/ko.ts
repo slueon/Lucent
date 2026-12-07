@@ -422,6 +422,7 @@ export const ko: Dictionary = {
   "storage.freeOf": "{total} 중 {free} 사용 가능",
   "keyboard.title": "입력 언어: 클릭하여 전환",
   "apps.none": "앱 없음",
+  "apps.badge": "{name}: 읽지 않음 {count}개",
   "apps.newWindow": "새 창",
   "apps.open": "열기",
   "apps.closeWindow": "창 닫기",

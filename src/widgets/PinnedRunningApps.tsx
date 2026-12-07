@@ -11,7 +11,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AppWindow as AppWindowIcon, Clock, FolderOpen, Pin, PinOff, ShieldCheck, VolumeX, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
 import { WindowPreviewCard } from "../components/WindowPreviewCard";
@@ -23,6 +23,7 @@ import { exeKey, moveId, orderApps, stepVolume } from "../lib/dockApps";
 import { pushDragCapture } from "../lib/hitRegions";
 import { isRtl } from "../lib/rtl";
 import type { AppAudio, AppEntry, RecentItem, WidgetProps } from "../types/lucent";
+import { badgeFor, badgeInsetFor, type UnreadCounts } from "../lib/badges";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
 const iconCache = new Map<string, string>();
@@ -130,8 +131,12 @@ function AppButton(props: {
   drag: DragHandlers;
   /** `translate` while an icon is dragged (this one follows the pointer, neighbours make room). */
   dragStyle?: React.CSSProperties;
+  /** Unread notifications for this app; 0 draws nothing. */
+  badge: number;
+  /** Distance from the tile edge to the badge, in px, from the icon size so every preset lines up. */
+  badgeInset: number;
 }) {
-  const { app, onError, onHoverStart, onHoverEnd, onDismissPreview, onChanged, dropTarget, dropCount, drag, dragStyle } = props;
+  const { app, onError, onHoverStart, onHoverEnd, onDismissPreview, onChanged, dropTarget, dropCount, drag, dragStyle, badge, badgeInset } = props;
   const { t } = useI18n();
   const icon = useIcon(app.iconKey);
   const [menu, setMenu] = useState(false);
@@ -327,6 +332,32 @@ function AppButton(props: {
             transition: "width 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 160ms ease",
           }}
         />
+        {/* Unread badge. Only the count is added: no existing rule, size or colour changes, so the
+            dock keeps the look it has today. The offset follows --lb-icon, so it tracks every size
+            preset and the +25 % side-dock scaling without a second set of constants. */}
+        {badge > 0 && (
+          <span
+            aria-label={t("apps.badge", { name: app.name, count: String(badge) })}
+            className="pointer-events-none absolute grid place-items-center rounded-full font-bold tabular-nums"
+            style={{
+              minWidth: 15,
+              height: 15,
+              padding: "0 4px",
+              top: badgeInset - 4,
+              insetInlineEnd: badgeInset - 4,
+              fontSize: 9.5,
+              lineHeight: "15px",
+              letterSpacing: 0,
+              color: "#fff",
+              background: "var(--lb-accent)",
+              // A ring in the dock's own surface colour, so the badge reads as sitting on the icon
+              // rather than floating over the bar.
+              boxShadow: "0 0 0 1.5px rgba(18,20,26,0.92), 0 1px 3px rgba(0,0,0,0.5)",
+            }}
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
         {chip !== null && (
           <span aria-live="polite" className="lb-media-volume pointer-events-none" style={{ inset: 2, padding: 0, borderRadius: 10 }}>
             {chip === "none" ? <VolumeX size={15} strokeWidth={2.4} aria-label={t("apps.noAudio", { name: app.name })} /> : <span className="tabular-nums">{chip}%</span>}
@@ -411,6 +442,20 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const settings = useSettings();
   const ordered = orderApps(apps, settings?.appOrder ?? []);
   const shown = preview ? ordered : orderApps(ordered, [], settings?.appsMax ?? 0);
+
+  // Badge numbers. Derived, not stored: `shown` already changes whenever a window opens or closes,
+  // so this recomputes with it and there is no extra polling. The icon size drives the badge offset
+  // so every size preset and the +25 % side dock line up without their own constants.
+  const badgeInset = useMemo(() => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue("--lb-icon");
+    return badgeInsetFor(Number.parseFloat(raw) || 30);
+  }, [settings?.size, vertical]);
+  const badges = useMemo(() => {
+    const exact: UnreadCounts = {};
+    const out: Record<string, number> = {};
+    for (const app of shown) out[app.id] = badgeFor(app, exact, true);
+    return out;
+  }, [shown]);
 
   // Drag one icon sideways to a new slot. Slots are walked by screen `left` (the strip is mirrored in RTL).
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -596,7 +641,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     <div className={`flex shrink-0 items-center ${vertical ? "w-full flex-col" : "h-full"}`} title={error ?? undefined}>
       <div ref={stripRef} data-mag-group="apps" className={`flex items-center gap-[2px] ${vertical ? "w-full flex-col" : "h-full"}`}>
         {shown.map((app, i) => (
-          <AppButton key={app.id} app={app} onError={setError} onHoverStart={hoverStart} onHoverEnd={scheduleClose} onDismissPreview={dismissPreview} onChanged={reload} dropTarget={dropId === app.id} dropCount={drops[app.id] ?? 0} drag={handlers} dragStyle={dragStyle(i, app.id)} />
+          <AppButton key={app.id} app={app} onError={setError} onHoverStart={hoverStart} onHoverEnd={scheduleClose} onDismissPreview={dismissPreview} onChanged={reload} dropTarget={dropId === app.id} dropCount={drops[app.id] ?? 0} drag={handlers} dragStyle={dragStyle(i, app.id)} badge={badges[app.id] ?? 0} badgeInset={badgeInset} />
         ))}
         {apps.length === 0 && <div className="whitespace-nowrap px-2 lb-muted">{t("apps.none")}</div>}
       </div>

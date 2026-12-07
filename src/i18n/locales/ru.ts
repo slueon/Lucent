@@ -422,6 +422,7 @@ export const ru: Dictionary = {
   "storage.freeOf": "Свободно {free} из {total}",
   "keyboard.title": "Язык ввода: нажмите, чтобы сменить",
   "apps.none": "Нет приложений",
+  "apps.badge": "{name}: {count} непрочитанных",
   "apps.newWindow": "Новое окно",
   "apps.open": "Открыть",
   "apps.closeWindow": "Закрыть окно",

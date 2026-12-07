@@ -422,6 +422,7 @@ export const ar: Dictionary = {
   "storage.freeOf": "{free} متاحة من {total}",
   "keyboard.title": "لغة الإدخال: انقر للتبديل",
   "apps.none": "لا توجد تطبيقات",
+  "apps.badge": "{name}: {count} غير مقروء",
   "apps.newWindow": "نافذة جديدة",
   "apps.open": "فتح",
   "apps.closeWindow": "إغلاق النافذة",

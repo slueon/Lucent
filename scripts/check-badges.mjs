@@ -1,29 +1,20 @@
-// Self-check for src/lib/badges.ts (Node >= 23 strips the TypeScript types).
+// Self-check for src/lib/badges.ts.
+//
+// The module is pure logic but written in TypeScript, so it is compiled with the project's own tsc
+// rather than patched by hand — a regex that strips annotations silently diverges from what Vite
+// builds, which is exactly the kind of false green this script exists to catch.
+//
 //   node scripts/check-badges.mjs
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { mkdtempSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
-const src = readFileSync(fileURLToPath(new URL("../src/lib/badges.ts", import.meta.url)), "utf8");
-
-// Drop the one import (types only), then strip the type annotations this module uses so it can be
-// loaded as plain CommonJS. Node's type stripping does not apply to a .cjs file.
-const js = src
-  .replace(/^import type .*?;\s*$/gm, "")
-  .replace(/export interface UnreadCounts \{[\s\S]*?\n\}/, "")
-  .replace(/export /g, "")
-  .replace(/: unknown/g, "")
-  .replace(/\): number \{/g, ") {")
-  .replace(/\): string \| null \{/g, ") {")
-  .replace(/\(app: AppEntry, exact: UnreadCounts, useWindowCounts: boolean\)/g, "(app, exact, useWindowCounts)")
-  .replace(/\(app: AppEntry\)/g, "(app)")
-  .replace(/\(iconSize: number\)/g, "(iconSize)");
-
-const tmp = join(tmpdir(), `lucent-badges-${process.pid}.cjs`);
-writeFileSync(tmp, `${js}\nmodule.exports = { cleanCount, badgeFor, exactProvider, badgeInsetFor };\n`, "utf8");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const out = mkdtempSync(join(tmpdir(), "lucent-badges-"));
 
 let failures = 0;
 const check = (name, ok, detail = "") => {
@@ -32,7 +23,13 @@ const check = (name, ok, detail = "") => {
 };
 
 try {
-  const { cleanCount, badgeFor, exactProvider, badgeInsetFor } = require(tmp);
+  execFileSync(
+    process.platform === "win32" ? "npx.cmd" : "npx",
+    ["tsc", "--ignoreConfig", "src/lib/badges.ts", "--outDir", out, "--module", "commonjs", "--target", "es2020", "--skipLibCheck"],
+    { cwd: root, stdio: "pipe", shell: process.platform === "win32" },
+  );
+
+  const { cleanCount, badgeFor, exactProvider, badgeInsetFor, providerCounts, AI_WARN_PERCENT } = require(join(out, "lib", "badges.js"));
   const app = (over) => ({ id: "a", name: "App", exePath: null, iconKey: "", pinnedPath: null, windows: [], isActive: false, ...over });
   const wins = (n) => Array.from({ length: n }, (_, i) => ({ hwnd: i, title: `w${i}`, isMinimized: false, isActive: false }));
 
@@ -69,9 +66,29 @@ try {
   check("xs icon inset", badgeInsetFor(20) === 3, `got ${badgeInsetFor(20)}`);
   check("never negative", badgeInsetFor(200) >= 1);
   check("never zero", badgeInsetFor(20) >= 1);
+
+  // providerCounts: only successful, configured providers contribute.
+  const ok = (id, data) => ({ id, status: "ok", data, error: null, fetchedAt: 0 });
+  const off = (id) => ({ id, status: "unconfigured", data: null, error: null, fetchedAt: 0 });
+
+  check("gmail unread becomes the count", providerCounts({ gmail: ok("gmail", { unread: 7, today: 1, account: "a" }) }).gmail === 7);
+  check("gmail zero contributes nothing", providerCounts({ gmail: ok("gmail", { unread: 0, today: 0, account: "a" }) }).gmail === undefined);
+  check("unconfigured gmail contributes nothing", providerCounts({ gmail: off("gmail") }).gmail === undefined);
+  check("gmail ignores a non-numeric unread", providerCounts({ gmail: ok("gmail", { unread: "x" }) }).gmail === undefined);
+
+  const gh = (n, more) => ok("github", { login: "u", weeks: [], total: 0, notifications: n, notificationsMore: more });
+  check("github notifications become the count", providerCounts({ github: gh(4, false) }).github === 4);
+  check("github 'more' saturates instead of lying", providerCounts({ github: gh(50, true) }).github === 999);
+  check("github zero contributes nothing", providerCounts({ github: gh(0, false) }).github === undefined);
+
+  const ai = (pcts) => ok("claude", { provider: "claude", plan: "pro", tiers: pcts.map((p) => ({ key: "k", label: "k", percent: p, resetsAt: null })) });
+  check("a healthy quota is not news", providerCounts({ claude: ai([10, 20]) }).ai === undefined);
+  check("a quota at the threshold counts", providerCounts({ claude: ai([AI_WARN_PERCENT]) }).ai === 1);
+  check("several spent providers count separately", providerCounts({ claude: ai([95]), gemini: ai([99]) }).ai === 2);
+  check("a failed provider poll contributes nothing", providerCounts({ claude: { id: "claude", status: "error", data: null, error: "x", fetchedAt: 0 } }).ai === undefined);
 } finally {
   try {
-    unlinkSync(tmp);
+    rmSync(out, { recursive: true, force: true });
   } catch {
     /* gone */
   }

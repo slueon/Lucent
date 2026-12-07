@@ -23,7 +23,7 @@ import { exeKey, moveId, orderApps, stepVolume } from "../lib/dockApps";
 import { pushDragCapture } from "../lib/hitRegions";
 import { isRtl } from "../lib/rtl";
 import type { AppAudio, AppEntry, RecentItem, WidgetProps } from "../types/lucent";
-import { badgeFor, badgeInsetFor, type UnreadCounts } from "../lib/badges";
+import { badgeFor, badgeInsetFor, providerCounts } from "../lib/badges";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
 const iconCache = new Map<string, string>();
@@ -444,18 +444,19 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const shown = preview ? ordered : orderApps(ordered, [], settings?.appsMax ?? 0);
 
   // Badge numbers. Derived, not stored: `shown` already changes whenever a window opens or closes,
-  // so this recomputes with it and there is no extra polling. The icon size drives the badge offset
-  // so every size preset and the +25 % side dock line up without their own constants.
+  // and `useHub` re-renders on every provider poll, so both sources recompute with no extra timer.
+  // The icon size drives the badge offset so every size preset and the +25 % side dock line up.
   const badgeInset = useMemo(() => {
     const raw = getComputedStyle(document.documentElement).getPropertyValue("--lb-icon");
     return badgeInsetFor(Number.parseFloat(raw) || 30);
   }, [settings?.size, vertical]);
+  const providers = useHub((s) => s.providers);
   const badges = useMemo(() => {
-    const exact: UnreadCounts = {};
+    const exact = providerCounts(providers);
     const out: Record<string, number> = {};
     for (const app of shown) out[app.id] = badgeFor(app, exact, true);
     return out;
-  }, [shown]);
+  }, [shown, providers]);
 
   // Drag one icon sideways to a new slot. Slots are walked by screen `left` (the strip is mirrored in RTL).
   const stripRef = useRef<HTMLDivElement | null>(null);
